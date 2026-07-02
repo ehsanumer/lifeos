@@ -1,0 +1,35 @@
+# Secrets — never commit
+.env
+
+# Personal vault content (synced via Google Drive, not git)
+personal/
+work/
+_inbox/
+_reviews/
+ideas/
+areas/
+gtd/
+reference/
+potential_projects/
+pipeline-data.json
+
+# Runtime state (machine-specific)
+_system/telegram_state.json
+_system/review-queue.md
+_system/pending-review.md
+_system/execution-queue.md
+_system/categories.json
+
+# Obsidian workspace state (machine-specific)
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+.obsidian/plugins/*/data.json
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Google Drive
+*.gdoc
+*.gsheet

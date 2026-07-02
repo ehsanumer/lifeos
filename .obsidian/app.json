@@ -1,0 +1,13 @@
+{
+  "promptDelete": false,
+  "trashOption": "system",
+  "userIgnoreFilters": [
+    "_inbox/_voice/"
+  ],
+  "attachmentFolderPath": "_system/attachments",
+  "newFileLocation": "folder",
+  "newFileFolderPath": "_inbox",
+  "defaultViewMode": "preview",
+  "foldIndent": true,
+  "showUnsupportedFiles": false
+}

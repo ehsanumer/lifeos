@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LifeOS · Mission Control</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap');
+
+:root {
+  --bg:      #030308;
+  --glass:   rgba(12,12,28,0.75);
+  --border:  rgba(255,255,255,0.07);
+  --text:    #e8eaf6;
+  --dim:     rgba(232,234,246,0.38);
+  --font:    'Inter', system-ui, sans-serif;
+  --mono:    'JetBrains Mono', monospace;
+}
+
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+}
+
+/* ── BG CANVAS ── */
+#bg { position:fixed;inset:0;z-index:0;pointer-events:none }
+
+/* ── SCANLINES ── */
+body::after {
+  content:'';
+  position:fixed;inset:0;z-index:1;pointer-events:none;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,0,0,0.07) 2px,
+    rgba(0,0,0,0.07) 4px
+  );
+}
+
+/* ── APP SHELL ── */
+#app {
+  position:relative;z-index:2;
+  height:100vh;
+  display:flex;flex-direction:column;
+  overflow:hidden;
+}
+
+/* ─────── HEADER ─────── */
+header {
+  flex-shrink:0;
+  padding:18px 36px 16px;
+  display:flex;align-items:center;justify-content:space-between;gap:20px;
+  border-bottom:1px solid var(--border);
+  background:linear-gradient(180deg,rgba(3,3,8,0.98) 0%,rgba(3,3,8,0) 100%);
+  backdrop-filter:blur(30px);
+}
+
+.brand {
+  display:flex;align-items:center;gap:14px;
+}
+.brand-icon {
+  width:38px;height:38px;border-radius:10px;
+  background:linear-gradient(135deg,#7c4dff,#00e5ff);
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;
+  box-shadow:0 0 20px rgba(124,77,255,0.5);
+}
+.brand-text h1 {
+  font-size:17px;font-weight:700;letter-spacing:-0.3px;
+  background:linear-gradient(120deg,#fff 0%,#b388ff 50%,#00e5ff 100%);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+}
+.brand-text .sub {
+  font-size:10px;font-family:var(--mono);color:var(--dim);letter-spacing:0.8px;
+  margin-top:1px;
+}
+
+.live-dot {
+  display:flex;align-items:center;gap:7px;
+  font-size:10px;font-family:var(--mono);color:var(--dim);letter-spacing:0.5px;
+}
+.live-dot::before {
+  content:'';width:7px;height:7px;border-radius:50%;
+  background:#69f0ae;
+  box-shadow:0 0 8px #69f0ae,0 0 16px rgba(105,240,174,0.4);
+  animation:livepulse 2s ease-in-out infinite;
+}
+@keyframes livepulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.5;transform:scale(0.8)}}
+
+/* Domain filter tabs */
+.filter-tabs {
+  display:flex;gap:4px;
+  background:rgba(255,255,255,0.03);
+  border:1px solid var(--border);
+  border-radius:22px;
+  padding:4px;
+}
+.tab {
+  padding:5px 16px;border-radius:18px;
+  font-size:11px;font-weight:500;
+  color:var(--dim);cursor:pointer;
+  transition:all .2s;
+  border:none;background:transparent;font-family:var(--font);
+  letter-spacing:0.3px;
+}
+.tab:hover{color:var(--text)}
+.tab.active{
+  background:rgba(124,77,255,0.25);
+  color:#d1b3ff;
+  box-shadow:0 0 12px rgba(124,77,255,0.2);
+}
+
+.header-right{display:flex;align-items:center;gap:16px}
+
+.stat-chip {
+  display:flex;align-items:center;gap:6px;
+  background:var(--glass);border:1px solid var(--border);
+  border-radius:16px;padding:5px 12px;
+  font-size:11px;color:var(--dim);
+}
+.stat-chip b{color:var(--text);font-weight:600;font-family:var(--mono)}
+
+#ts{font-size:10px;font-family:var(--mono);color:var(--dim)}
+
+.refresh-btn {
+  background:rgba(124,77,255,0.12);
+  border:1px solid rgba(124,77,255,0.35);
+  color:#b388ff;border-radius:18px;
+  padding:6px 14px;font-size:11px;font-family:var(--font);
+  cursor:pointer;transition:all .2s;letter-spacing:0.3px;
+}
+.refresh-btn:hover{
+  background:rgba(124,77,255,0.28);
+  border-color:rgba(124,77,255,0.65);
+  color:#d1b3ff;
+  box-shadow:0 0 18px rgba(124,77,255,0.25);
+}
+.refresh-btn.spin svg{animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ─────── PIPELINE AREA ─────── */
+#pipe-outer {
+  flex:1;
+  overflow-x:auto;overflow-y:hidden;
+  padding:32px 40px 0;
+  scrollbar-width:thin;
+  scrollbar-color:rgba(124,77,255,0.25) transparent;
+  position:relative;
+}
+#pipe-outer::-webkit-scrollbar{height:3px}
+#pipe-outer::-webkit-scrollbar-track{background:transparent}
+#pipe-outer::-webkit-scrollbar-thumb{background:rgba(124,77,255,0.25);border-radius:2px}
+
+#pipe-row {
+  display:flex;align-items:flex-start;gap:0;
+  min-width:max-content;
+  padding-bottom:32px;
+  position:relative;
+}
+
+/* ─────── CONNECTOR SVG ─────── */
+#pipe-row svg.connectors{
+  position:absolute;top:0;left:0;
+  width:100%;height:100%;
+  pointer-events:none;
+  overflow:visible;
+}
+
+/* ─────── STAGE CARD ─────── */
+.stage {
+  width:226px;flex-shrink:0;
+  border-radius:20px;
+  background:var(--glass);
+  border:1px solid var(--border);
+  backdrop-filter:blur(40px) saturate(180%);
+  overflow:hidden;
+  position:relative;
+  transition:transform .25s cubic-bezier(0.34,1.56,0.64,1),
+             box-shadow .25s ease,
+             border-color .25s ease;
+  cursor:default;
+}
+.stage:hover{transform:translateY(-6px) scale(1.01)}
+.stage.has-items{cursor:pointer}
+
+/* Top color bar */
+.stage::before {
+  content:'';
+  position:absolute;top:0;left:0;right:0;height:2px;
+  background:var(--c);
+  box-shadow:0 0 14px 2px var(--c),0 0 30px 4px rgba(var(--cr),0.25);
+  z-index:2;
+}
+
+/* Card glow on hover */
+.stage.has-items:hover {
+  border-color:rgba(var(--cr),0.35);
+  box-shadow:0 8px 40px rgba(var(--cr),0.12),
+             0 0 0 1px rgba(var(--cr),0.1),
+             inset 0 0 40px rgba(var(--cr),0.04);
+}
+
+/* Critical: Human Gate pulses */
+.stage.critical::before {
+  animation:critpulse 1.8s ease-in-out infinite;
+}
+@keyframes critpulse{
+  0%,100%{opacity:1;box-shadow:0 0 14px 2px var(--c),0 0 30px 4px rgba(var(--cr),0.25)}
+  50%{opacity:0.6;box-shadow:0 0 6px 1px var(--c),0 0 12px 2px rgba(var(--cr),0.15)}
+}
+
+.stage.active-stage {
+  border-color:rgba(var(--cr),0.4);
+  box-shadow:0 0 50px rgba(var(--cr),0.15),inset 0 0 50px rgba(var(--cr),0.04);
+}
+
+/* Card header */
+.sh {
+  padding:18px 18px 14px;
+  display:flex;flex-direction:column;gap:10px;
+}
+.sh-top{display:flex;align-items:center;justify-content:space-between}
+
+.stage-icon {
+  width:38px;height:38px;border-radius:11px;
+  background:rgba(var(--cr),0.12);
+  border:1px solid rgba(var(--cr),0.2);
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;
+  box-shadow:inset 0 0 12px rgba(var(--cr),0.1);
+  flex-shrink:0;
+}
+
+.count-wrap{text-align:right}
+.count {
+  font-size:36px;font-weight:800;font-family:var(--mono);
+  line-height:1;letter-spacing:-2px;
+  background:linear-gradient(135deg,var(--c) 0%,white 100%);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  background-clip:text;
+  transition:color .3s;
+}
+.count.zero{
+  background:none;
+  -webkit-text-fill-color:rgba(255,255,255,0.1);
+}
+
+.label {
+  font-size:10px;font-weight:700;letter-spacing:1.5px;
+  text-transform:uppercase;
+  color:rgba(var(--cr),0.7);
+  margin-top:6px;
+}
+
+/* Items panel */
+.items-panel{
+  max-height:0;overflow:hidden;
+  transition:max-height .55s cubic-bezier(0.4,0,0.2,1),
+             opacity .35s ease;
+  opacity:0;
+}
+.stage.open .items-panel{max-height:520px;opacity:1}
+
+.items-inner{
+  padding:0 14px 16px;
+  border-top:1px solid var(--border);
+  padding-top:12px;
+  display:flex;flex-direction:column;gap:5px;
+}
+
+.item {
+  display:flex;align-items:flex-start;gap:9px;
+  background:rgba(255,255,255,0.025);
+  border:1px solid rgba(255,255,255,0.05);
+  border-radius:9px;padding:8px 10px;
+  font-size:11px;line-height:1.4;
+  color:var(--dim);
+  transition:all .15s;
+  text-decoration:none;
+  cursor:pointer;
+}
+.item:hover{
+  background:rgba(var(--cr),0.08);
+  border-color:rgba(var(--cr),0.2);
+  color:var(--text);
+  transform:translateX(2px);
+}
+.item-dot{
+  width:5px;height:5px;border-radius:50%;
+  background:var(--c);margin-top:4px;flex-shrink:0;
+  box-shadow:0 0 6px var(--c);
+}
+.item-body{}
+.item-name{font-size:11px;line-height:1.4}
+.item-meta{
+  font-size:9px;font-family:var(--mono);
+  color:rgba(var(--cr),0.45);
+  text-transform:uppercase;letter-spacing:0.5px;
+  margin-top:2px;
+}
+.more{
+  text-align:center;font-size:9px;font-family:var(--mono);
+  color:rgba(255,255,255,0.2);letter-spacing:0.5px;
+  padding:4px 0 2px;
+}
+
+/* Empty */
+.empty-state{
+  padding:6px 18px 18px;
+  font-size:10px;font-family:var(--mono);
+  color:rgba(255,255,255,0.12);letter-spacing:0.5px;
+  display:flex;align-items:center;gap:8px;
+}
+.empty-state::before{content:'';flex:1;height:1px;background:rgba(255,255,255,0.05)}
+.empty-state::after{content:'';flex:1;height:1px;background:rgba(255,255,255,0.05)}
+
+/* ─────── STATS BAR ─────── */
+#stats {
+  flex-shrink:0;
+  padding:14px 40px 16px;
+  display:flex;gap:1px;
+  border-top:1px solid var(--border);
+  background:rgba(3,3,8,0.9);
+  backdrop-filter:blur(20px);
+  overflow-x:auto;
+}
+.seg{
+  flex:1;min-width:70px;
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:6px 4px;border-radius:8px;
+  transition:background .2s;cursor:default;
+}
+.seg:hover{background:rgba(255,255,255,0.03)}
+.seg-bar{height:2px;width:80%;border-radius:1px;margin-bottom:2px}
+.seg-n{
+  font-size:17px;font-weight:700;font-family:var(--mono);line-height:1;
+}
+.seg-l{font-size:9px;text-transform:uppercase;letter-spacing:0.9px;color:var(--dim)}
+
+/* ─────── LOADING ─────── */
+#loading{
+  position:fixed;inset:0;z-index:200;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;
+  background:var(--bg);
+  transition:opacity .5s;
+}
+#loading.out{opacity:0;pointer-events:none}
+.ring{
+  width:52px;height:52px;border-radius:50%;
+  border:2px solid rgba(124,77,255,0.15);
+  border-top-color:#7c4dff;
+  animation:spin .8s linear infinite;
+}
+.ring-label{font-family:var(--mono);font-size:12px;color:var(--dim);letter-spacing:0.5px}
+
+/* ─────── TOOLTIP ─────── */
+#tip{
+  position:fixed;z-index:300;
+  background:rgba(8,8,20,0.95);
+  border:1px solid rgba(255,255,255,0.1);
+  border-radius:10px;padding:10px 14px;
+  font-size:11.5px;line-height:1.6;max-width:240px;
+  pointer-events:none;opacity:0;
+  transition:opacity .15s;
+  backdrop-filter:blur(20px);
+}
+#tip.show{opacity:1}
+
+/* ─────── FADE IN ─────── */
+@keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+.stage{animation:fadeUp .5s ease both}
+</style>
+</head>
+<body>
+
+<canvas id="bg"></canvas>
+
+<div id="loading">
+  <div class="ring"></div>
+  <div class="ring-label">reading vault…</div>
+</div>
+
+<div id="app" style="opacity:0;transition:opacity .5s">
+  <header>
+    <div class="brand">
+      <div class="brand-icon">⚡</div>
+      <div class="brand-text">
+        <h1>LifeOS · Mission Control</h1>
+        <div class="sub">idea → captured → classified → researched → shipped</div>
+      </div>
+    </div>
+
+    <div class="filter-tabs">
+      <button class="tab active" data-filter="all">All</button>
+      <button class="tab" data-filter="work">💼 Work</button>
+      <button class="tab" data-filter="personal">🏠 Personal</button>
+    </div>
+
+    <div class="header-right">
+      <div class="live-dot">LIVE</div>
+      <div class="stat-chip">Items <b id="h-total">—</b></div>
+      <div id="ts">—</div>
+      <button class="refresh-btn" id="rbtn">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="display:inline;vertical-align:-1px;margin-right:4px">
+          <path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
+        </svg>Refresh
+      </button>
+    </div>
+  </header>
+
+  <div id="pipe-outer">
+    <div id="pipe-row">
+      <svg class="connectors" id="conn-svg"></svg>
+    </div>
+  </div>
+
+  <div id="stats"></div>
+</div>
+
+<div id="tip"></div>
+
+<script>
+// ════════════════════════════════════════════════════════
+//  BACKGROUND — nebula + constellation particles
+// ════════════════════════════════════════════════════════
+const bgc = document.getElementById('bg');
+const bx  = bgc.getContext('2d');
+let W, H, stars=[], mouse={x:-999,y:-999};
+
+function resize(){
+  W = bgc.width  = window.innerWidth;
+  H = bgc.height = window.innerHeight;
+}
+
+function mkStars(){
+  stars = Array.from({length:200}, ()=>({
+    x:Math.random()*W, y:Math.random()*H,
+    r:Math.random()*1.4+0.2,
+    a:Math.random(), da:(Math.random()-.5)*.004,
+    vx:(Math.random()-.5)*.06, vy:(Math.random()-.5)*.06,
+    hue: Math.random()<.5 ? 260 : 200
+  }));
+}
+
+function drawBg(){
+  bx.clearRect(0,0,W,H);
+
+  // Nebula blobs
+  [[W*.15,H*.25,W*.5,124,77,255,.07],[W*.85,H*.7,W*.4,0,229,255,.04],
+   [W*.5,H*.9,W*.35,105,240,174,.03],[W*.7,H*.1,W*.3,255,109,0,.03]]
+  .forEach(([cx,cy,r,rr,gg,bb,a])=>{
+    const g=bx.createRadialGradient(cx,cy,0,cx,cy,r);
+    g.addColorStop(0,`rgba(${rr},${gg},${bb},${a})`);
+    g.addColorStop(1,'transparent');
+    bx.fillStyle=g; bx.fillRect(0,0,W,H);
+  });
+
+  stars.forEach(s=>{
+    s.x+=s.vx; s.y+=s.vy;
+    s.a+=s.da;
+    if(s.a<.05)s.da=Math.abs(s.da);
+    if(s.a>.95)s.da=-Math.abs(s.da);
+    if(s.x<0)s.x=W; if(s.x>W)s.x=0;
+    if(s.y<0)s.y=H; if(s.y>H)s.y=0;
+
+    // Mouse repulsion
+    const dx=s.x-mouse.x, dy=s.y-mouse.y, d=Math.hypot(dx,dy);
+    if(d<100){s.x+=dx/d*.6; s.y+=dy/d*.6}
+
+    // Star glow
+    bx.beginPath();
+    bx.arc(s.x,s.y,s.r+.5,0,Math.PI*2);
+    bx.fillStyle=`hsla(${s.hue},80%,70%,${s.a*.08})`;
+    bx.fill();
+    bx.beginPath();
+    bx.arc(s.x,s.y,s.r,0,Math.PI*2);
+    bx.fillStyle=`hsla(${s.hue},60%,85%,${s.a*.75})`;
+    bx.fill();
+  });
+
+  // Constellation lines
+  for(let i=0;i<stars.length;i++){
+    for(let j=i+1;j<stars.length;j++){
+      const dx=stars[i].x-stars[j].x, dy=stars[i].y-stars[j].y;
+      const d=Math.hypot(dx,dy);
+      if(d<90){
+        bx.beginPath();
+        bx.moveTo(stars[i].x,stars[i].y);
+        bx.lineTo(stars[j].x,stars[j].y);
+        bx.strokeStyle=`rgba(180,190,255,${(1-d/90)*.1})`;
+        bx.lineWidth=.4; bx.stroke();
+      }
+    }
+  }
+  requestAnimationFrame(drawBg);
+}
+
+window.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+window.addEventListener('resize',()=>{resize();mkStars()});
+resize(); mkStars(); drawBg();
+
+// ════════════════════════════════════════════════════════
+//  FLOWING ORB ANIMATION on SVG connectors
+// ════════════════════════════════════════════════════════
+const orbState = []; // [{x1,y1,x2,y2,color,t,speed}]
+let animFrame;
+
+function hexToRgb(h){
+  return [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+}
+
+function lerpColor(c1,c2,t){
+  return [
+    Math.round(c1[0]+(c2[0]-c1[0])*t),
+    Math.round(c1[1]+(c2[1]-c1[1])*t),
+    Math.round(c1[2]+(c2[2]-c1[2])*t)
+  ];
+}
+
+function animOrbs(){
+  const svg = document.getElementById('conn-svg');
+  if(!svg) return;
+
+  // Remove old orb elements
+  svg.querySelectorAll('.orb').forEach(o=>o.remove());
+
+  orbState.forEach(orb=>{
+    orb.t = (orb.t + orb.speed) % 1;
+    if(orb.t < 0) orb.t = 0;
+
+    const x = orb.x1 + (orb.x2-orb.x1)*orb.t;
+    const y = orb.y1 + (orb.y2-orb.y1)*orb.t;
+    const [r,g,b] = lerpColor(orb.c1, orb.c2, orb.t);
+
+    const c = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    c.setAttribute('cx', x);
+    c.setAttribute('cy', y);
+    c.setAttribute('r', 3.5);
+    c.setAttribute('fill', `rgba(${r},${g},${b},0.9)`);
+    c.setAttribute('filter', `url(#orbglow)`);
+    c.classList.add('orb');
+    svg.appendChild(c);
+  });
+
+  animFrame = requestAnimationFrame(animOrbs);
+}
+
+// ════════════════════════════════════════════════════════
+//  COUNT-UP ANIMATION
+// ════════════════════════════════════════════════════════
+function countUp(el, target, duration=600){
+  const start = performance.now();
+  const update = now=>{
+    const p = Math.min((now-start)/duration, 1);
+    const ease = 1-Math.pow(1-p, 3);
+    el.textContent = String(Math.round(ease*target)).padStart(2,'0');
+    if(p<1) requestAnimationFrame(update);
+    else el.textContent = String(target).padStart(2,'0');
+  };
+  requestAnimationFrame(update);
+}
+
+// ════════════════════════════════════════════════════════
+//  FILTER STATE
+// ════════════════════════════════════════════════════════
+let currentFilter = 'all';
+let currentData   = null;
+
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click',()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    currentFilter = t.dataset.filter;
+    if(currentData) renderPipeline(currentData);
+  });
+});
+
+// ════════════════════════════════════════════════════════
+//  DATA LOAD
+// ════════════════════════════════════════════════════════
+async function load(){
+  try{
+    const r = await fetch('pipeline-data.json?t='+Date.now());
+    if(!r.ok) throw new Error();
+    return r.json();
+  }catch{ return null }
+}
+
+// ════════════════════════════════════════════════════════
+//  RENDER
+// ════════════════════════════════════════════════════════
+const VAULT = 'LifeOS';
+const MAX_ITEMS = 6;
+
+function obsidianLink(path){
+  return `obsidian://open?vault=${encodeURIComponent(VAULT)}&file=${encodeURIComponent(path)}`;
+}
+
+function filterItems(items){
+  if(currentFilter === 'all') return items;
+  return items.filter(it=>it.domain === currentFilter);
+}
+
+function renderPipeline(data){
+  currentData = data;
+
+  // Header stats
+  let total = 0;
+  data.stages.forEach(s=>{
+    const fi = filterItems(s.items);
+    total += fi.length;
+  });
+  document.getElementById('h-total').textContent = total;
+  const d = new Date(data.updated);
+  document.getElementById('ts').textContent =
+    d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+  const row = document.getElementById('pipe-row');
+  // Remove existing cards and connectors (keep the SVG)
+  row.querySelectorAll('.stage,.conn').forEach(el=>el.remove());
+
+  const svg = document.getElementById('conn-svg');
+  svg.innerHTML = `
+    <defs>
+      <filter id="orbglow" x="-100%" y="-100%" width="300%" height="300%">
+        <feGaussianBlur stdDeviation="3" result="b"/>
+        <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+      <filter id="lineglow" x="-20%" y="-100%" width="140%" height="300%">
+        <feGaussianBlur stdDeviation="1.5" result="b"/>
+        <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+    </defs>`;
+
+  // Stop previous animation
+  if(animFrame) cancelAnimationFrame(animFrame);
+  orbState.length = 0;
+
+  // Render cards
+  data.stages.forEach((stage, idx)=>{
+    const items = filterItems(stage.items);
+    const count = items.length;
+    const [r,g,b] = hexToRgb(stage.color);
+    const rgb = `${r},${g},${b}`;
+    const isCritical = stage.id === 'gate';
+    const isActive   = count > 0;
+
+    // Connector placeholder (for spacing)
+    if(idx > 0){
+      const conn = document.createElement('div');
+      conn.className = 'conn';
+      conn.style.cssText = 'width:44px;flex-shrink:0';
+      row.appendChild(conn);
+    }
+
+    const card = document.createElement('div');
+    card.className = 'stage' + (isActive?' has-items':'') + (isCritical?' critical':'') + (isActive?' active-stage':'');
+    card.style.setProperty('--c', stage.color);
+    card.style.setProperty('--cr', rgb);
+    card.style.animationDelay = `${idx * 55}ms`;
+    card.dataset.stageId = stage.id;
+
+    // Items HTML
+    const shownItems = items.slice(0, MAX_ITEMS);
+    const extra = items.length - shownItems.length;
+
+    const itemsHtml = items.length === 0
+      ? `<div class="empty-state">empty</div>`
+      : `<div class="items-panel"><div class="items-inner">
+          ${shownItems.map(it=>`
+            <a class="item" href="${obsidianLink(it.path)}"
+               title="Open in Obsidian: ${it.path}"
+               onclick="event.preventDefault();window.open('${obsidianLink(it.path)}','_self')">
+              <div class="item-dot"></div>
+              <div class="item-body">
+                <div class="item-name">${(it.summary||it.slug).slice(0,46)}${(it.summary||it.slug).length>46?'…':''}</div>
+                ${(it.domain||it.category)?`<div class="item-meta">${[it.domain,it.category].filter(Boolean).join(' / ')}</div>`:''}
+              </div>
+            </a>`).join('')}
+          ${extra>0?`<div class="more">+${extra} more items</div>`:''}
+        </div></div>`;
+
+    card.innerHTML = `
+      <div class="sh">
+        <div class="sh-top">
+          <div class="stage-icon">${stage.icon}</div>
+          <div class="count-wrap">
+            <div class="count${count===0?' zero':''}" data-target="${count}">00</div>
+          </div>
+        </div>
+        <div class="label">${stage.label}</div>
+      </div>
+      ${itemsHtml}`;
+
+    if(isActive){
+      card.addEventListener('click', e=>{
+        if(e.target.closest('.item')) return;
+        card.classList.toggle('open');
+      });
+    }
+
+    row.appendChild(card);
+  });
+
+  // Stats bar
+  renderStats(data);
+
+  // After DOM paint — draw connectors and setup orbs
+  requestAnimationFrame(()=>{
+    requestAnimationFrame(()=>{
+      drawConnectors(data);
+      // Count-up animations
+      document.querySelectorAll('.count[data-target]').forEach((el,i)=>{
+        setTimeout(()=>countUp(el, parseInt(el.dataset.target), 600), i*60);
+      });
+    });
+  });
+
+  // Show
+  document.getElementById('loading').classList.add('out');
+  document.getElementById('app').style.opacity = '1';
+}
+
+function drawConnectors(data){
+  const row  = document.getElementById('pipe-row');
+  const svg  = document.getElementById('conn-svg');
+  const cards = row.querySelectorAll('.stage');
+  const rowRect = row.getBoundingClientRect();
+
+  const scrollLeft = document.getElementById('pipe-outer').scrollLeft;
+
+  cards.forEach((card, idx)=>{
+    if(idx === 0) return;
+    const prev = cards[idx-1];
+    const pRect = prev.getBoundingClientRect();
+    const cRect = card.getBoundingClientRect();
+
+    const x1 = pRect.right  - rowRect.left + scrollLeft;
+    const x2 = cRect.left   - rowRect.left + scrollLeft;
+    const y  = pRect.top    - rowRect.top  + pRect.height * 0.42;
+
+    const prevStage = data.stages[idx-1];
+    const currStage = data.stages[idx];
+    const [r1,g1,b1] = hexToRgb(prevStage.color);
+    const [r2,g2,b2] = hexToRgb(currStage.color);
+
+    // Gradient line
+    const gradId = `grad${idx}`;
+    const lineDef = document.createElementNS('http://www.w3.org/2000/svg','linearGradient');
+    lineDef.id = gradId;
+    lineDef.setAttribute('gradientUnits','userSpaceOnUse');
+    lineDef.setAttribute('x1',x1); lineDef.setAttribute('y1',y);
+    lineDef.setAttribute('x2',x2); lineDef.setAttribute('y2',y);
+    const s1=document.createElementNS('http://www.w3.org/2000/svg','stop');
+    s1.setAttribute('offset','0%');
+    s1.setAttribute('stop-color',prevStage.color);
+    s1.setAttribute('stop-opacity','0.5');
+    const s2=document.createElementNS('http://www.w3.org/2000/svg','stop');
+    s2.setAttribute('offset','100%');
+    s2.setAttribute('stop-color',currStage.color);
+    s2.setAttribute('stop-opacity','0.5');
+    lineDef.appendChild(s1); lineDef.appendChild(s2);
+    svg.querySelector('defs').appendChild(lineDef);
+
+    // Line
+    const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+    line.setAttribute('x1',x1); line.setAttribute('y1',y);
+    line.setAttribute('x2',x2); line.setAttribute('y2',y);
+    line.setAttribute('stroke',`url(#${gradId})`);
+    line.setAttribute('stroke-width','1.5');
+    line.setAttribute('stroke-dasharray','4 4');
+    line.setAttribute('filter','url(#lineglow)');
+    svg.appendChild(line);
+
+    // Endpoint dots
+    [x1,x2].forEach((cx,i)=>{
+      const col = i===0 ? prevStage.color : currStage.color;
+      const dot = document.createElementNS('http://www.w3.org/2000/svg','circle');
+      dot.setAttribute('cx',cx); dot.setAttribute('cy',y); dot.setAttribute('r','2.5');
+      dot.setAttribute('fill',col); dot.setAttribute('opacity','0.6');
+      svg.appendChild(dot);
+    });
+
+    // Register orbs (3 per connector at staggered offsets)
+    if(filterItems(data.stages[idx-1].items).length > 0 ||
+       filterItems(data.stages[idx].items).length > 0){
+      [0, 0.35, 0.68].forEach(offset=>{
+        orbState.push({
+          x1, y1:y, x2, y2:y,
+          c1:[r1,g1,b1], c2:[r2,g2,b2],
+          t: offset,
+          speed: 0.003 + Math.random()*0.002
+        });
+      });
+    }
+  });
+
+  // Start orb animation
+  animOrbs();
+}
+
+function renderStats(data){
+  const bar = document.getElementById('stats');
+  bar.innerHTML = data.stages.map(s=>{
+    const count = filterItems(s.items).length;
+    const [r,g,b] = hexToRgb(s.color);
+    return `
+      <div class="seg">
+        <div class="seg-bar" style="background:${s.color};opacity:${count>0?.9:.2}"></div>
+        <div class="seg-n" style="color:${count>0?s.color:'rgba(255,255,255,0.12)'}">${count}</div>
+        <div class="seg-l">${s.label}</div>
+      </div>`;
+  }).join('');
+}
+
+// ════════════════════════════════════════════════════════
+//  TOOLTIP
+// ════════════════════════════════════════════════════════
+const tip = document.getElementById('tip');
+document.addEventListener('mousemove', e=>{
+  const item = e.target.closest('.item');
+  if(item){
+    tip.innerHTML = `<span style="font-family:var(--mono);font-size:10px;color:rgba(255,255,255,0.4)">
+      Click to open in Obsidian →</span>`;
+    tip.classList.add('show');
+    tip.style.left = (e.clientX+14)+'px';
+    tip.style.top  = (e.clientY-10)+'px';
+  } else {
+    tip.classList.remove('show');
+  }
+});
+
+// ════════════════════════════════════════════════════════
+//  REFRESH
+// ════════════════════════════════════════════════════════
+async function refresh(){
+  const btn = document.getElementById('rbtn');
+  btn.classList.add('spin');
+  document.getElementById('app').style.opacity = '0.6';
+  const data = await load();
+  btn.classList.remove('spin');
+  document.getElementById('app').style.opacity = '1';
+  if(data) renderPipeline(data);
+}
+
+document.getElementById('rbtn').addEventListener('click', refresh);
+setInterval(refresh, 90000);
+
+// ════════════════════════════════════════════════════════
+//  INIT
+// ════════════════════════════════════════════════════════
+load().then(data=>{
+  if(data){
+    renderPipeline(data);
+  } else {
+    document.querySelector('.ring-label').innerHTML =
+      `<div style="text-align:center;padding:20px">
+        <div style="font-family:var(--mono);font-size:12px;color:#7c4dff;margin-bottom:12px">Start the server first:</div>
+        <div style="font-family:var(--mono);font-size:11px;background:rgba(124,77,255,0.08);
+                    border:1px solid rgba(124,77,255,0.2);border-radius:10px;
+                    padding:14px 20px;line-height:2;color:#e8eaf6">
+          cd ~/…/LifeOS<br>
+          python3 _system/pipeline_data.py<br>
+          python3 -m http.server 8765
+        </div>
+        <div style="font-size:11px;color:rgba(255,255,255,0.3);margin-top:12px">
+          Then visit <a href="http://localhost:8765/pipeline.html" style="color:#7c4dff">localhost:8765/pipeline.html</a>
+        </div>
+      </div>`;
+  }
+});
+</script>
+</body>
+</html>
